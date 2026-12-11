@@ -16,11 +16,11 @@ function addDays(days, hours = 10, minutes = 0) {
  * Once seeded, all reads and writes operate directly on MongoDB.
  */
 export async function ensureInitialData() {
-  let user = await User.findOne({ email: 'alex@postpilot.io' });
+  let user = await User.findOne({ email: 'sriram@postpilot.io' }) || await User.findOne({ email: 'alex@postpilot.io' });
   if (!user) {
     user = await User.create({
-      name: 'Alex Morgan',
-      email: 'alex@postpilot.io',
+      name: 'Sriram',
+      email: 'sriram@postpilot.io',
       password: 'postpilot123',
       role: 'Head of Content',
       company: 'PostPilot Studio',

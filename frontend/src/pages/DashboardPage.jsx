@@ -33,7 +33,7 @@ function formatDateTime(iso) {
 }
 
 export function DashboardPage({ onNavigate, onEditPost, onNewPost }) {
-  const { posts, activities, accounts, dashboardStats, publishNow } = usePostPilot();
+  const { posts, activities, accounts, dashboardStats, settings, publishNow } = usePostPilot();
 
   const totalPosts = dashboardStats?.totalPosts ?? posts.length;
   const publishedCount =
@@ -85,6 +85,18 @@ export function DashboardPage({ onNavigate, onEditPost, onNewPost }) {
 
   return (
     <div className="space-y-6">
+      {/* Welcome Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900 tracking-tight">
+            Welcome back, {settings?.profile?.name || 'Sriram'}
+          </h2>
+          <p className="text-xs text-slate-500">
+            Here is your content pipeline across Instagram, Facebook, LinkedIn, and X.
+          </p>
+        </div>
+      </div>
+
       {/* KPI Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {stats.map((stat) => {

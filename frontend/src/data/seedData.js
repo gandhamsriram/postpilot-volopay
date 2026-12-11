@@ -199,8 +199,8 @@ export const INITIAL_ACTIVITIES = [
 
 export const INITIAL_SETTINGS = {
   profile: {
-    name: 'Alex Morgan',
-    email: 'alex@postpilot.io',
+    name: 'Sriram',
+    email: 'sriram@postpilot.io',
     role: 'Head of Content',
     company: 'PostPilot Studio',
     bio: 'Planning smarter social campaigns across B2B and creator channels.',
