@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "buildCommand": "npm run build",
+  "outputDirectory": ".",
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/api/mcp"
+    },
+    {
+      "source": "/mcp",
+      "destination": "/api/mcp"
+    }
+  ]
+}
