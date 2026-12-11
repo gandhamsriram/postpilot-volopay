@@ -3,20 +3,25 @@ import { PublishingHistory } from '../models/PublishingHistory.js';
 
 export async function getDashboardStats(_req, res, next) {
   try {
+    const activeFilter = { isDeleted: { $ne: true } };
+
     const [
       totalPosts,
       publishedPosts,
       scheduledPosts,
       draftPosts,
+      deletedPosts,
       recentActivities,
       platformAgg,
     ] = await Promise.all([
-      Post.countDocuments(),
-      Post.countDocuments({ status: 'Published' }),
-      Post.countDocuments({ status: 'Scheduled' }),
-      Post.countDocuments({ status: 'Draft' }),
+      Post.countDocuments(activeFilter),
+      Post.countDocuments({ ...activeFilter, status: 'Published' }),
+      Post.countDocuments({ ...activeFilter, status: 'Scheduled' }),
+      Post.countDocuments({ ...activeFilter, status: 'Draft' }),
+      Post.countDocuments({ isDeleted: true }),
       PublishingHistory.find().sort({ createdAt: -1 }).limit(20),
       Post.aggregate([
+        { $match: activeFilter },
         { $unwind: '$platform' },
         {
           $group: {
@@ -52,6 +57,7 @@ export async function getDashboardStats(_req, res, next) {
         publishedPosts,
         scheduledPosts,
         draftPosts,
+        deletedPosts,
         platformStats,
         recentActivities: recentActivities.map((a) => ({
           id: String(a._id),

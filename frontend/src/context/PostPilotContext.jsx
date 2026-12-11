@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 import { INITIAL_SETTINGS } from '../data/seedData';
@@ -12,6 +13,7 @@ const PostPilotContext = createContext(null);
 
 export function PostPilotProvider({ children }) {
   const [posts, setPosts] = useState([]);
+  const [deletedPosts, setDeletedPosts] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [activities, setActivities] = useState([]);
   const [publishingHistory, setPublishingHistory] = useState([]);
@@ -21,8 +23,10 @@ export function PostPilotProvider({ children }) {
     publishedPosts: 0,
     scheduledPosts: 0,
     draftPosts: 0,
+    deletedPosts: 0,
     platformStats: [],
   });
+  const isRefreshingRef = useRef(false);
   const [settings, setSettings] = useState(INITIAL_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -41,9 +45,10 @@ export function PostPilotProvider({ children }) {
   }, []);
 
   const refreshDashboard = useCallback(async () => {
-    const [dashRes, histRes] = await Promise.all([
+    const [dashRes, histRes, delRes] = await Promise.all([
       api.getDashboard(),
       api.getPublishingHistory(),
+      api.getDeletedPosts(),
     ]);
     const d = dashRes.data;
     setDashboardStats({
@@ -51,19 +56,57 @@ export function PostPilotProvider({ children }) {
       publishedPosts: d.publishedPosts,
       scheduledPosts: d.scheduledPosts,
       draftPosts: d.draftPosts,
+      deletedPosts: d.deletedPosts ?? (delRes.data?.length || 0),
       platformStats: d.platformStats || [],
     });
     setActivities(d.recentActivities || []);
     setPublishingHistory(histRes.data || []);
+    setDeletedPosts(delRes.data || []);
+  }, []);
+
+  const silentRefresh = useCallback(async () => {
+    if (isRefreshingRef.current) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    isRefreshingRef.current = true;
+    try {
+      const [postsRes, delRes, dashRes, accRes, histRes] = await Promise.all([
+        api.getPosts(),
+        api.getDeletedPosts(),
+        api.getDashboard(),
+        api.getAccounts(),
+        api.getPublishingHistory(),
+      ]);
+      setPosts(postsRes.data || []);
+      setDeletedPosts(delRes.data || []);
+      const d = dashRes.data;
+      setDashboardStats({
+        totalPosts: d.totalPosts,
+        publishedPosts: d.publishedPosts,
+        scheduledPosts: d.scheduledPosts,
+        draftPosts: d.draftPosts,
+        deletedPosts: d.deletedPosts ?? (delRes.data?.length || 0),
+        platformStats: d.platformStats || [],
+      });
+      setActivities(d.recentActivities || []);
+      setAccounts(accRes.data || []);
+      setPublishingHistory(histRes.data || []);
+    } catch {
+      // Keep existing state on transient background poll failures
+    } finally {
+      isRefreshingRef.current = false;
+    }
   }, []);
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [postsRes, dashRes, accRes, setRes, histRes, oauthRes] =
+      const [postsRes, delRes, dashRes, accRes, setRes, histRes, oauthRes] =
         await Promise.all([
           api.getPosts(),
+          api.getDeletedPosts(),
           api.getDashboard(),
           api.getAccounts(),
           api.getSettings(),
@@ -72,12 +115,14 @@ export function PostPilotProvider({ children }) {
         ]);
 
       setPosts(postsRes.data || []);
+      setDeletedPosts(delRes.data || []);
       const d = dashRes.data;
       setDashboardStats({
         totalPosts: d.totalPosts,
         publishedPosts: d.publishedPosts,
         scheduledPosts: d.scheduledPosts,
         draftPosts: d.draftPosts,
+        deletedPosts: d.deletedPosts ?? (delRes.data?.length || 0),
         platformStats: d.platformStats || [],
       });
       setActivities(d.recentActivities || []);
@@ -97,6 +142,28 @@ export function PostPilotProvider({ children }) {
   useEffect(() => {
     loadWorkspace();
   }, [loadWorkspace]);
+
+  // Automatic 5-second background sync + immediate refresh when tab becomes active
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      silentRefresh();
+    }, 5000);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        silentRefresh();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+    };
+  }, [silentRefresh]);
 
   const createPost = async (payload) => {
     try {
@@ -160,9 +227,37 @@ export function PostPilotProvider({ children }) {
       await api.deletePost(postId);
       setPosts((prev) => prev.filter((p) => p.id !== postId));
       await refreshDashboard();
-      addToast(`Deleted "${target?.title || 'post'}"`, 'info');
+      addToast(`Moved "${target?.title || 'post'}" to Recently Deleted`, 'info');
     } catch (err) {
       addToast(err.message || 'Failed to delete post', 'error');
+    }
+  };
+
+  const restorePost = async (postId) => {
+    try {
+      const res = await api.restorePost(postId);
+      const restored = res.data;
+      setDeletedPosts((prev) => prev.filter((p) => p.id !== postId));
+      setPosts((prev) => [restored, ...prev]);
+      await refreshDashboard();
+      addToast(`Restored "${restored.title}"`);
+    } catch (err) {
+      addToast(err.message || 'Failed to restore post', 'error');
+    }
+  };
+
+  const permanentDeletePost = async (postId) => {
+    const target = deletedPosts.find((p) => p.id === postId);
+    try {
+      await api.permanentDeletePost(postId);
+      setDeletedPosts((prev) => prev.filter((p) => p.id !== postId));
+      await refreshDashboard();
+      addToast(
+        `Permanently deleted "${target?.title || 'post'}"`,
+        'info'
+      );
+    } catch (err) {
+      addToast(err.message || 'Failed to permanently delete post', 'error');
     }
   };
 
@@ -311,6 +406,7 @@ export function PostPilotProvider({ children }) {
 
   const value = {
     posts,
+    deletedPosts,
     accounts,
     activities,
     publishingHistory,
@@ -326,6 +422,8 @@ export function PostPilotProvider({ children }) {
     createPost,
     updatePost,
     deletePost,
+    restorePost,
+    permanentDeletePost,
     duplicatePost,
     reschedulePost,
     publishNow,

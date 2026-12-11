@@ -13,8 +13,8 @@ let cronTask = null;
  */
 export async function executePublishForPost(postId, { isRetry = false } = {}) {
   const post = await Post.findById(postId);
-  if (!post) {
-    const err = new Error('Post not found');
+  if (!post || post.isDeleted) {
+    const err = new Error('Post not found or has been deleted');
     err.statusCode = 404;
     throw err;
   }

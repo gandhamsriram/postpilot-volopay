@@ -10,6 +10,8 @@ import {
   List,
   Calendar,
   X,
+  RotateCcw,
+  AlertTriangle,
 } from 'lucide-react';
 import { usePostPilot } from '../context/PostPilotContext';
 import { PLATFORM_LIST } from '../constants/platforms';
@@ -28,12 +30,34 @@ function formatDate(iso) {
 }
 
 export function ContentPage({ searchQuery, onNewPost, onEditPost }) {
-  const { posts, deletePost, duplicatePost, publishNow } = usePostPilot();
+  const {
+    posts,
+    deletedPosts,
+    deletePost,
+    restorePost,
+    permanentDeletePost,
+    duplicatePost,
+    publishNow,
+  } = usePostPilot();
 
   const [statusFilter, setStatusFilter] = useState('all');
   const [platformFilter, setPlatformFilter] = useState('all');
   const [viewMode, setViewMode] = useState('grid');
   const [previewPost, setPreviewPost] = useState(null);
+  const [confirmPermanentTarget, setConfirmPermanentTarget] = useState(null);
+
+  const filteredDeletedPosts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return deletedPosts.filter((post) => {
+      if (platformFilter !== 'all' && !post.platforms.includes(platformFilter))
+        return false;
+      if (q) {
+        const hay = `${post.title} ${post.content} ${post.hashtags.join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [deletedPosts, platformFilter, searchQuery]);
 
   const filteredPosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -55,8 +79,9 @@ export function ContentPage({ searchQuery, onNewPost, onEditPost }) {
       published: posts.filter((p) => p.status === 'published').length,
       scheduled: posts.filter((p) => p.status === 'scheduled').length,
       draft: posts.filter((p) => p.status === 'draft').length,
+      deleted: deletedPosts.length,
     }),
-    [posts]
+    [posts, deletedPosts]
   );
 
   return (
@@ -69,14 +94,19 @@ export function ContentPage({ searchQuery, onNewPost, onEditPost }) {
             { id: 'published', label: 'Published' },
             { id: 'scheduled', label: 'Scheduled' },
             { id: 'draft', label: 'Drafts' },
+            { id: 'deleted', label: 'Recently Deleted' },
           ].map((tab) => (
             <button
               key={tab.id}
               onClick={() => setStatusFilter(tab.id)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 statusFilter === tab.id
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:bg-slate-100'
+                  ? tab.id === 'deleted'
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-slate-900 text-white'
+                  : tab.id === 'deleted'
+                    ? 'text-rose-600 hover:bg-rose-50'
+                    : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
               {tab.label}{' '}
@@ -134,8 +164,70 @@ export function ContentPage({ searchQuery, onNewPost, onEditPost }) {
         </div>
       </div>
 
-      {/* Empty State */}
-      {filteredPosts.length === 0 ? (
+      {/* Recently Deleted Section */}
+      {statusFilter === 'deleted' ? (
+        filteredDeletedPosts.length === 0 ? (
+          <div className="bg-white rounded-xl border border-slate-200/80 p-12 text-center shadow-soft">
+            <p className="text-sm font-medium text-slate-900">
+              No recently deleted posts
+            </p>
+            <p className="text-xs text-slate-500 mt-1">
+              Deleted posts from the Dashboard or Claude MCP appear here and can be restored anytime.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {filteredDeletedPosts.map((post) => (
+              <article
+                key={post.id}
+                className="bg-white rounded-xl border border-rose-200/70 shadow-soft flex flex-col overflow-hidden"
+              >
+                <div className="p-4 flex-1 flex flex-col">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900 line-clamp-1">
+                      {post.title}
+                    </h3>
+                    <StatusBadge status={post.previousStatus || post.status} />
+                  </div>
+
+                  <p className="text-xs text-slate-600 mt-2 line-clamp-3 leading-relaxed flex-1">
+                    {post.content}
+                  </p>
+
+                  <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-1">
+                      {post.platforms.map((p) => (
+                        <PlatformBadge key={p} platform={p} showLabel={false} size="xs" />
+                      ))}
+                    </div>
+                    <span className="text-[11px] text-slate-400">
+                      Deleted {formatDate(post.deletedAt)}
+                      {post.deletedSource ? ` · ${post.deletedSource}` : ''}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="px-4 py-2.5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <button
+                    onClick={() => restorePost(post.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Restore
+                  </button>
+                  <button
+                    onClick={() => setConfirmPermanentTarget(post)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-medium transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Permanently Delete
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )
+      ) : filteredPosts.length === 0 ? (
         <div className="bg-white rounded-xl border border-slate-200/80 p-12 text-center shadow-soft">
           <p className="text-sm font-medium text-slate-900">No matching posts</p>
           <p className="text-xs text-slate-500 mt-1">
@@ -374,6 +466,53 @@ export function ContentPage({ searchQuery, onNewPost, onEditPost }) {
                 className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium"
               >
                 Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Permanent Delete Confirmation Modal */}
+      {confirmPermanentTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-[2px]">
+          <div className="bg-white rounded-xl max-w-sm w-full border border-slate-200 shadow-popover overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-rose-700">
+                <AlertTriangle className="w-4 h-4" />
+                Permanently Delete Post?
+              </span>
+              <button
+                onClick={() => setConfirmPermanentTarget(null)}
+                className="p-1 rounded text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-2">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Are you sure you want to permanently delete{' '}
+                <strong className="text-slate-900">
+                  {confirmPermanentTarget.title}
+                </strong>
+                ? This removes the record from MongoDB and cannot be restored.
+              </p>
+            </div>
+            <div className="px-4 py-3 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+              <button
+                onClick={() => setConfirmPermanentTarget(null)}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200/60"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  const id = confirmPermanentTarget.id;
+                  setConfirmPermanentTarget(null);
+                  permanentDeletePost(id);
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium"
+              >
+                Permanently Delete
               </button>
             </div>
           </div>

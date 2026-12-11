@@ -18,12 +18,20 @@ async function request(path, options = {}) {
 
 export const api = {
   getPosts: () => request('/posts'),
+  getDeletedPosts: () => request('/posts/deleted'),
   getPostById: (id) => request(`/posts/${id}`),
   createPost: (body) =>
     request('/posts', { method: 'POST', body: JSON.stringify(body) }),
   updatePost: (id, body) =>
     request(`/posts/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
-  deletePost: (id) => request(`/posts/${id}`, { method: 'DELETE' }),
+  deletePost: (id) =>
+    request(`/posts/${id}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ deletedSource: 'Dashboard' }),
+    }),
+  restorePost: (id) => request(`/posts/${id}/restore`, { method: 'POST' }),
+  permanentDeletePost: (id) =>
+    request(`/posts/${id}/permanent`, { method: 'DELETE' }),
   publishPostNow: (id) => request(`/posts/${id}/publish`, { method: 'POST' }),
 
   getDashboard: () => request('/dashboard'),

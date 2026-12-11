@@ -40,6 +40,11 @@ function serializePost(doc) {
     scheduledAt: obj.scheduledDate,
     publishedAt: obj.publishedAt,
     publishError: obj.publishError || '',
+    isDeleted: Boolean(obj.isDeleted),
+    deletedAt: obj.deletedAt || null,
+    previousStatus: obj.previousStatus ? obj.previousStatus.toLowerCase() : null,
+    deletedBy: obj.deletedBy || '',
+    deletedSource: obj.deletedSource || null,
     metrics: obj.metrics || { impressions: 0, engagement: 0, clicks: 0 },
     createdAt: obj.createdAt,
     updatedAt: obj.updatedAt,
@@ -147,7 +152,7 @@ export async function createPost(req, res, next) {
 
 export async function getPosts(req, res, next) {
   try {
-    const filter = {};
+    const filter = req.query.includeDeleted === 'true' ? {} : { isDeleted: { $ne: true } };
     if (req.query.status && req.query.status !== 'all') {
       filter.status = normalizeStatus(req.query.status);
     }
@@ -160,6 +165,19 @@ export async function getPosts(req, res, next) {
     }
 
     const posts = await Post.find(filter).sort({ createdAt: -1 });
+    res.json({
+      success: true,
+      count: posts.length,
+      data: posts.map(serializePost),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getDeletedPosts(_req, res, next) {
+  try {
+    const posts = await Post.find({ isDeleted: true }).sort({ deletedAt: -1 });
     res.json({
       success: true,
       count: posts.length,
@@ -260,6 +278,115 @@ export async function updatePost(req, res, next) {
 
 export async function deletePost(req, res, next) {
   try {
+    const post = await Post.findById(req.params.id);
+    if (!post) {
+      return res.status(404).json({
+        success: false,
+        message: 'Post not found',
+      });
+    }
+
+    if (post.isDeleted) {
+      return res.status(409).json({
+        success: false,
+        message: 'Post is already in Recently Deleted',
+      });
+    }
+
+    const deletedBy =
+      req.body?.deletedBy ||
+      req.headers['x-deleted-by'] ||
+      req.user?.name ||
+      'Sriram';
+    const deletedSource =
+      req.body?.deletedSource ||
+      req.headers['x-source'] ||
+      'Dashboard';
+
+    post.previousStatus = post.status;
+    post.isDeleted = true;
+    post.deletedAt = new Date();
+    post.deletedBy = String(deletedBy);
+    post.deletedSource = ['Dashboard', 'Claude MCP', 'API'].includes(deletedSource)
+      ? deletedSource
+      : 'API';
+    await post.save();
+
+    await ScheduledPost.findOneAndUpdate(
+      { postId: post._id },
+      { status: 'Cancelled' }
+    );
+
+    await PublishingHistory.create({
+      postId: post._id,
+      action: 'deleted',
+      message: `Moved "${post.title}" to Recently Deleted (${post.deletedSource})`,
+      platforms: post.platform,
+    });
+
+    res.json({
+      success: true,
+      message: 'Post moved to Recently Deleted',
+      id: String(post._id),
+      data: serializePost(post),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function restorePost(req, res, next) {
+  try {
+    const post = await Post.findOne({ _id: req.params.id, isDeleted: true });
+    if (!post) {
+      return res.status(404).json({
+        success: false,
+        message: 'Post not found in Recently Deleted',
+      });
+    }
+
+    const restoredStatus = post.previousStatus || 'Draft';
+    post.isDeleted = false;
+    post.deletedAt = null;
+    post.status = restoredStatus;
+    post.previousStatus = null;
+    post.deletedBy = '';
+    post.deletedSource = null;
+    await post.save();
+
+    if (restoredStatus === 'Scheduled' && post.scheduledDate) {
+      await ScheduledPost.findOneAndUpdate(
+        { postId: post._id },
+        {
+          postId: post._id,
+          platforms: post.platform,
+          scheduledDate: post.scheduledDate,
+          status: 'Pending',
+          lockId: null,
+        },
+        { upsert: true, new: true }
+      );
+    }
+
+    await PublishingHistory.create({
+      postId: post._id,
+      action: 'restored',
+      message: `Restored "${post.title}" (${restoredStatus})`,
+      platforms: post.platform,
+    });
+
+    res.json({
+      success: true,
+      message: `Restored "${post.title}"`,
+      data: serializePost(post),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function permanentDeletePost(req, res, next) {
+  try {
     const post = await Post.findByIdAndDelete(req.params.id);
     if (!post) {
       return res.status(404).json({
@@ -271,14 +398,14 @@ export async function deletePost(req, res, next) {
     await ScheduledPost.deleteOne({ postId: post._id });
     await PublishingHistory.create({
       postId: post._id,
-      action: 'deleted',
-      message: `Deleted "${post.title}"`,
+      action: 'permanently_deleted',
+      message: `Permanently deleted "${post.title}"`,
       platforms: post.platform,
     });
 
     res.json({
       success: true,
-      message: 'Post deleted successfully',
+      message: 'Post permanently deleted from MongoDB',
       id: String(post._id),
     });
   } catch (err) {

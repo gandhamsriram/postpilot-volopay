@@ -177,10 +177,10 @@ export function createPostPilotServer() {
     }
   );
 
-  // 5. delete_post
+  // 5. delete_post (Soft Delete)
   server.tool(
     'delete_post',
-    'Delete a post permanently from PostPilot and MongoDB.',
+    'Soft-delete a post in PostPilot (moves it to Recently Deleted so it can be restored later).',
     {
       id: z.string().min(1, 'Post ID is required'),
     },
@@ -188,9 +188,76 @@ export function createPostPilotServer() {
       try {
         const res = await apiRequest(`/posts/${encodeURIComponent(id)}`, {
           method: 'DELETE',
+          body: JSON.stringify({
+            deletedSource: 'Claude MCP',
+            deletedBy: 'Claude',
+          }),
         });
         return formatSuccess({
-          message: res.message || 'Post deleted successfully.',
+          message: res.message || 'Post moved to Recently Deleted.',
+          deletedId: res.id || id,
+          post: res.data,
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 5b. get_deleted_posts
+  server.tool(
+    'get_deleted_posts',
+    'Retrieve all soft-deleted posts in Recently Deleted.',
+    {},
+    async () => {
+      try {
+        const res = await apiRequest('/posts/deleted');
+        return formatSuccess({
+          count: res.count ?? 0,
+          deletedPosts: res.data ?? [],
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 5c. restore_post
+  server.tool(
+    'restore_post',
+    'Restore a soft-deleted post from Recently Deleted back to its previous status.',
+    {
+      id: z.string().min(1, 'Post ID is required'),
+    },
+    async ({ id }) => {
+      try {
+        const res = await apiRequest(`/posts/${encodeURIComponent(id)}/restore`, {
+          method: 'POST',
+        });
+        return formatSuccess({
+          message: res.message || 'Post restored successfully.',
+          post: res.data,
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 5d. permanently_delete_post
+  server.tool(
+    'permanently_delete_post',
+    'Permanently delete a post from MongoDB so it cannot be restored.',
+    {
+      id: z.string().min(1, 'Post ID is required'),
+    },
+    async ({ id }) => {
+      try {
+        const res = await apiRequest(`/posts/${encodeURIComponent(id)}/permanent`, {
+          method: 'DELETE',
+        });
+        return formatSuccess({
+          message: res.message || 'Post permanently deleted.',
           deletedId: res.id || id,
         });
       } catch (err) {

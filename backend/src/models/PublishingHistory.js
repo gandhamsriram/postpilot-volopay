@@ -29,6 +29,8 @@ const publishingHistorySchema = new mongoose.Schema(
         'failed',
         'retry',
         'deleted',
+        'restored',
+        'permanently_deleted',
         'draft',
         'account',
         'settings',

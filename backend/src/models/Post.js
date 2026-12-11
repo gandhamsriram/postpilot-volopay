@@ -66,6 +66,30 @@ const postSchema = new mongoose.Schema(
       of: String,
       default: {},
     },
+    isDeleted: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    deletedAt: {
+      type: Date,
+      default: null,
+    },
+    previousStatus: {
+      type: String,
+      enum: ['Draft', 'Scheduled', 'Published', 'Failed', null],
+      default: null,
+    },
+    deletedBy: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    deletedSource: {
+      type: String,
+      enum: ['Dashboard', 'Claude MCP', 'API', null],
+      default: null,
+    },
     metrics: {
       impressions: { type: Number, default: 0, min: 0 },
       engagement: { type: Number, default: 0, min: 0 },
