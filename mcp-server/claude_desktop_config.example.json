@@ -4,7 +4,7 @@
       "command": "node",
       "args": ["E:/volopay/mcp-server/dist/index.js"],
       "env": {
-        "POSTPILOT_API_URL": "http://localhost:5000/api"
+        "POSTPILOT_API_URL": "https://postpilot-backend-rho.vercel.app/api"
       }
     }
   }

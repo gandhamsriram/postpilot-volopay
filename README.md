@@ -75,12 +75,15 @@ Add the `postpilot` server entry (see [claude_desktop_config.example.json](file:
       "command": "node",
       "args": ["E:/volopay/mcp-server/dist/index.js"],
       "env": {
-        "POSTPILOT_API_URL": "http://localhost:5000/api"
+        "POSTPILOT_API_URL": "https://postpilot-backend-rho.vercel.app/api"
       }
     }
   }
 }
 ```
+
+- **Production HTTP MCP Endpoint (Streamable HTTP)**: `https://postpilot-mcp-server.vercel.app/api/mcp`
+- For local-only development, set `POSTPILOT_API_URL` to `http://localhost:5000/api`.
 
 ### 3. Restart Claude Desktop
 
